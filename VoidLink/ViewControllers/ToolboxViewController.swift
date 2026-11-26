@@ -12,6 +12,7 @@ import UIKit
     @objc optional func openWidgetLayoutTool()
     @objc optional func openWidgetProfileTable(pickProfile: Bool)
     @objc optional func bringUpSoftKeyboard()
+    @objc optional func openRemoteTextPanel()
     @objc optional func enterPip()
     @objc optional func toggleStatsOverlay()
     @objc optional func disconnectAndQuitApp()
@@ -73,11 +74,18 @@ private typealias ToolboxWidgetPickerDelegateConformance = WidgetPickerViewContr
     private var toolbarButtonConstraints: [NSLayoutConstraint] = []
     private var pendingTransitionSize: CGSize?
 
-    @objc public var specialEntries: NSMutableArray = ["widgetSwitchTool", "widgetLayoutTool", "bringUpSoftKeyboard", "enterPip", "toggleStatsOverlay", "disconnectAndQuitApp"]
+    @objc public var specialEntries: NSMutableArray = {
+        var entries = ["widgetSwitchTool", "widgetLayoutTool", "bringUpSoftKeyboard", "enterPip", "toggleStatsOverlay", "disconnectAndQuitApp"]
+        #if os(iOS)
+        entries.insert("openRemoteTextPanel", at: 2)
+        #endif
+        return NSMutableArray(array: entries)
+    }()
     private let specialEntryAliasDic: [String: String] = [
         "widgetSwitchTool": "=toolboxSwitchProfile",
         "widgetLayoutTool": "=toolboxWidgetLayout",
         "bringUpSoftKeyboard": "=toolboxSoftKeyboard",
+        "openRemoteTextPanel": "远程文字",
         "enterPip": "=enterPiP",
         "toggleStatsOverlay": "=toolboxStatsOverlay",
         "disconnectAndQuitApp": "=toolboxDisconnectQuit"
@@ -835,7 +843,7 @@ private typealias ToolboxWidgetPickerDelegateConformance = WidgetPickerViewContr
             return "Profiles".localized
         case "widgetLayoutTool":
             return "Layout".localized
-        case "bringUpSoftKeyboard":
+        case "bringUpSoftKeyboard", "openRemoteTextPanel":
             return "Keyboard".localized
         case "enterPip":
             return "PiP".localized
@@ -856,6 +864,8 @@ private typealias ToolboxWidgetPickerDelegateConformance = WidgetPickerViewContr
             return "rectangle.and.pencil.and.ellipsis"
         case "bringUpSoftKeyboard":
             return "keyboard"
+        case "openRemoteTextPanel":
+            return "text.cursor"
         case "enterPip":
             return "pip.enter"
         case "toggleStatsOverlay":
@@ -873,6 +883,12 @@ private typealias ToolboxWidgetPickerDelegateConformance = WidgetPickerViewContr
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             guard self.pendingSpecialEntryToken == token else { return }
+            if id == "openRemoteTextPanel" {
+                self.dismiss(animated: false) {
+                    self.specialEntryDelegate?.openRemoteTextPanel?()
+                }
+                return
+            }
             self.dismiss(animated: false)
 
             switch id {

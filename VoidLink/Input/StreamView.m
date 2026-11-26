@@ -710,10 +710,15 @@ static NSString * const KeyboardInputSentinel = @"\u200B";
 #endif
 
 
-// Floating keyboard button: closes the keyboard if it's open, otherwise opens it like the other keyboard buttons.
-- (void)toggleSoftKeyboardFromButton{
-    if(isInputingText) [self toggleKeyboard];
-    else [self readyToBringUpSoftKeyboardByToolbox];
+- (void)prepareForRemoteTextPanel {
+#if !TARGET_OS_TV
+    if (keyboardToggleTip.superview) {
+        if (!keyboardToggleTip.hidden) [OnScreenWidgetView restoreFromTemporaryHideAll];
+        [keyboardToggleTip removeFromSuperview];
+    }
+    if (keyInputField.superview || isInputingText) [self keyboardWillHide];
+    else keyboardToggleRecognizer.numberOfTouchesRequired = settings.keyboardToggleFingers.intValue;
+#endif
 }
 
 - (void)toggleKeyboard{

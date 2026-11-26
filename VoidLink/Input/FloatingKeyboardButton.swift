@@ -3,7 +3,7 @@
 //  VoidLink
 //
 //  A small, semi-transparent on-screen keyboard button, independent of the custom
-//  on-screen widgets. Tap to open/close the soft keyboard. Hold it briefly, then drag
+//  on-screen widgets. Tap to open the text panel. Hold it briefly, then drag
 //  to move it; the position is remembered.
 //
 
@@ -32,6 +32,10 @@ import UIKit
         layer.borderColor = UIColor(white: 0.9, alpha: 0.25).cgColor
         isExclusiveTouch = true
         layer.zPosition = 1000 // drawn above on-screen widgets
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = "远程文字"
+        accessibilityHint = "轻点打开输入面板，按住可拖动。"
 
         if #available(iOS 13.0, tvOS 13.0, *) {
             iconView.image = UIImage(systemName: "keyboard",
@@ -60,6 +64,11 @@ import UIKit
     @objc private func handleTap() {
         flashHighlight()
         onTap?()
+    }
+
+    override func accessibilityActivate() -> Bool {
+        handleTap()
+        return true
     }
 
     private func flashHighlight() {

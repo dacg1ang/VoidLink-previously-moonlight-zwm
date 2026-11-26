@@ -3,6 +3,7 @@ VOIDLINK_SCHEME_com_voidlink_iOS = voidlink
 VOIDLINK_SCHEME_com_voidlinkextreme_iOS = voidlikex
 VOIDLINK_SCHEME_com_voidlink_tf_iOS = voidlinktf
 VOIDLINK_SCHEME_com_voidlink_tf_debug10_iOS = voidlinktf2
+VOIDLINK_SCHEME_com_voidlink_nativeinput_ios = voidlinkinput
 VOIDLINK_SCHEME_com_voidlink_tvOS = voidlink
 VOIDLINK_SCHEME_com_voidlinkextreme_tvOS = voidlikex
 VOIDLINK_SCHEME_com_voidlink_tf_tvOS = voidlinktf

@@ -118,6 +118,9 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
     ToolboxViewController* toolBoxViewController;
 #if !TARGET_OS_TV
     FloatingKeyboardButton* _floatingKeyboardButton;
+    RemoteTextPanelViewController* _remoteTextPanel;
+    BOOL _remoteTextReady;
+    BOOL _remoteTextOwnsKeyboard;
     BOOL _streamOrientationLockEnded;
 #endif
     CGPoint _appliedRestingOffset; // last portrait stream position applied at 1x
@@ -168,6 +171,9 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 }
 
 - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)pictureInPictureController {
+#if !TARGET_OS_TV
+    [_remoteTextPanel closePanel];
+#endif
     _streamView.hidden = YES;
     if (self.imguiView) {
         self.imguiView.mtkView.hidden = YES;
@@ -374,6 +380,7 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
     _slideToSettingsRecognizer.normalizedThresholdDistance = _settings.slideToSettingsDistance.floatValue;
     _slideToSettingsRecognizer.delaysTouchesBegan = NO;
     _slideToSettingsRecognizer.delaysTouchesEnded = NO;
+    _slideToSettingsRecognizer.enabled = _remoteTextPanel == nil;
     [self.view addGestureRecognizer:_slideToSettingsRecognizer];
     
     
@@ -385,6 +392,7 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
     _slideToToolboxRecognizer.normalizedThresholdDistance = _settings.slideToSettingsDistance.floatValue;
     _slideToToolboxRecognizer.delaysTouchesBegan = NO;
     _slideToToolboxRecognizer.delaysTouchesEnded = NO;
+    _slideToToolboxRecognizer.enabled = _remoteTextPanel == nil;
     [self.view addGestureRecognizer:_slideToToolboxRecognizer];
     
     /*
@@ -812,6 +820,9 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+#if !TARGET_OS_TV
+    [_remoteTextPanel closePanel];
+#endif
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -1140,18 +1151,31 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 }
 
 - (void)keyboardWillShow:(NSNotification *)notification{
+#if !TARGET_OS_TV
+    if (_remoteTextPanel) return;
+    _remoteTextOwnsKeyboard = NO;
+#endif
     [_streamView keyboardWillShow:notification];
 }
 
 - (void)keyboardWillHide{
+#if !TARGET_OS_TV
+    if (_remoteTextOwnsKeyboard) return;
+#endif
     [_streamView keyboardWillHide];
 }
 
 - (void)keyboardDidChangeFrame{
+#if !TARGET_OS_TV
+    if (_remoteTextOwnsKeyboard) return;
+#endif
     [_streamView keyboardDidChangeFrame];
 }
 
 - (void)keyboardDidHide{
+#if !TARGET_OS_TV
+    if (_remoteTextOwnsKeyboard) return;
+#endif
     // Never reset the frame of a zoomed stream view: with a scale transform, setting bounds/frame shrinks its
     // coordinate space, which leaves the view stuck in a corner and only part of the screen responding to touches.
     if (!CGAffineTransformIsIdentity(_streamView.transform)) return;
@@ -1160,6 +1184,9 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 }
 
 - (void)handleNonStandardKeyboard:(NSNotification *)notification{
+#if !TARGET_OS_TV
+    if (_remoteTextOwnsKeyboard) return;
+#endif
     [_streamView handleNonStandardKeyboard:notification];
 }
 
@@ -1217,13 +1244,49 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
         _floatingKeyboardButton = [[FloatingKeyboardButton alloc] init];
         __weak StreamFrameViewController* weakSelf = self;
         _floatingKeyboardButton.onTap = ^{
-            StreamFrameViewController* strongSelf = weakSelf;
-            if (strongSelf) [strongSelf->_streamView toggleSoftKeyboardFromButton];
+            [weakSelf openRemoteTextPanel];
         };
     }
     [self.view addSubview:_floatingKeyboardButton];
     [self.view bringSubviewToFront:_floatingKeyboardButton];
     [_floatingKeyboardButton restorePosition];
+}
+
+- (void)openRemoteTextPanel {
+    if (!_remoteTextReady || _remoteTextPanel || !self.view.window || self.presentedViewController ||
+        self.pipController.isPictureInPictureActive) return;
+
+    RemoteTextPanelViewController* panel = [[RemoteTextPanelViewController alloc] initWithNibName:nil bundle:nil];
+    _remoteTextPanel = panel;
+    _remoteTextOwnsKeyboard = YES;
+    [_streamView prepareForRemoteTextPanel];
+    _slideToSettingsRecognizer.enabled = NO;
+    _slideToToolboxRecognizer.enabled = NO;
+    __weak StreamFrameViewController* weakSelf = self;
+    panel.canUseMicrophone = ^BOOL{
+        StreamFrameViewController *owner = weakSelf;
+        return owner && owner->_remoteTextReady && owner.view.window &&
+            !owner->micHandler && !owner->_settings.redirectMic && !owner->_streamConfig.redirectMic;
+    };
+    panel.onClose = ^{
+        StreamFrameViewController *owner = weakSelf;
+        if (!owner) return;
+        RemoteTextPanelViewController *closedPanel = owner->_remoteTextPanel;
+        [closedPanel willMoveToParentViewController:nil];
+        [closedPanel.view removeFromSuperview];
+        [closedPanel removeFromParentViewController];
+        owner->_remoteTextPanel = nil;
+        owner->_slideToSettingsRecognizer.enabled = YES;
+        owner->_slideToToolboxRecognizer.enabled = YES;
+        if (owner->_remoteTextReady && owner.view.window) [owner->_streamView becomeFirstResponder];
+    };
+    [self addChildViewController:panel];
+    panel.view.frame = self.view.bounds;
+    panel.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    panel.view.layer.zPosition = 1001;
+    [self.view addSubview:panel.view];
+    [panel didMoveToParentViewController:self];
+    [panel beginEditing];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -1238,6 +1301,7 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 - (void)bringFloatingKeyboardButtonToFront {
 #if !TARGET_OS_TV
     if (_floatingKeyboardButton.superview == self.view) [self.view bringSubviewToFront:_floatingKeyboardButton];
+    if (_remoteTextPanel) [self.view bringSubviewToFront:_remoteTextPanel.view];
 #endif
 }
 
@@ -1414,6 +1478,8 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
     // Only cleanup when we're being destroyed
     if (parent == nil) {
 #if !TARGET_OS_TV
+        _remoteTextReady = NO;
+        [_remoteTextPanel closePanel];
         [self endStreamOrientationLock];
 #endif
         [_motionHandler stopMotionUpdateWithInterruptNoneGyroInput:YES];
@@ -1601,6 +1667,8 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 
 - (void)returnToMainFrame {
 #if !TARGET_OS_TV
+    _remoteTextReady = NO;
+    [_remoteTextPanel closePanel];
     [self endStreamOrientationLock];
 #endif
     if (@available(iOS 13.0, *)) {
@@ -1801,6 +1869,9 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 
 // This fires when the home button is pressed
 - (void)applicationDidEnterBackground:(UIApplication *)application {
+#if !TARGET_OS_TV
+    [_remoteTextPanel closePanel];
+#endif
     [Connection resetSysAudioPlaybackCooldown];
     // NSLog(@"did enter background, %d, %@, %d", _settings.enablePIP, self.pipController, self.pipController.isPictureInPictureActive);
     
@@ -1874,6 +1945,9 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 - (void) connectionStarted {
     Log(LOG_I, @"Connection started");
     dispatch_async(dispatch_get_main_queue(), ^{
+#if !TARGET_OS_TV
+        self->_remoteTextReady = YES;
+#endif
         // Leave the spinner spinning until it's obscured by
         // the first frame of video.
         self->_stageLabel.hidden = YES;
@@ -1907,6 +1981,8 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 - (void)connectionTerminated:(int)errorCode {
 #if !TARGET_OS_TV
     dispatch_async(dispatch_get_main_queue(), ^{
+        self->_remoteTextReady = NO;
+        [self->_remoteTextPanel closePanel];
         [self endStreamOrientationLock];
     });
 #endif

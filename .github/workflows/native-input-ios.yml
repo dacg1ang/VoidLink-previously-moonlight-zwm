@@ -1,0 +1,55 @@
+name: VoidLink Input iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/native-chinese-input"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check out source and locked submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Run UTF-8 payload tests
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcrun swiftc VoidLink/Input/RemoteTextPayload.swift BuildScripts/RemoteTextPayloadTests.swift \
+            -o "$RUNNER_TEMP/remote-text-payload-tests"
+          "$RUNNER_TEMP/remote-text-payload-tests"
+
+      - name: Build iOS simulator app
+        run: |
+          xcodebuild -project VoidLink.xcodeproj -scheme VoidLink -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/simulator" \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Archive unsigned iOS device app
+        run: |
+          xcodebuild -project VoidLink.xcodeproj -scheme VoidLink -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" \
+            -archivePath "$RUNNER_TEMP/VoidLinkInput.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
+          app="$RUNNER_TEMP/VoidLinkInput.xcarchive/Products/Applications/VoidLink.app"
+          test -f "$app/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = "com.voidlink.nativeinput.ios"
+          out="$RUNNER_TEMP/native-input-artifact"
+          mkdir -p "$out/Payload"
+          ditto "$app" "$out/Payload/VoidLink.app"
+          (cd "$out" && /usr/bin/zip -qry VoidLinkInput-unsigned.ipa Payload)
+
+      - name: Upload unsigned device package
+        uses: actions/upload-artifact@v7
+        with:
+          name: VoidLinkInput-unsigned
+          path: ${{ runner.temp }}/native-input-artifact/VoidLinkInput-unsigned.ipa
+          if-no-files-found: error

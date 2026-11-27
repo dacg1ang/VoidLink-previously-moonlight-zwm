@@ -47,7 +47,7 @@ jobs:
           test "$(plutil -extract CFBundleDisplayName raw -o - "$app/Info.plist")" = "VoidLink Input"
           test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw -o - "$app/Info.plist")" = "voidlinkinput"
           executable="$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")"
-          xcrun lipo -verify_arch arm64 "$app/$executable"
+          test "$(xcrun lipo -archs "$app/$executable")" = "arm64"
           test ! -e "$app/embedded.mobileprovision"
           out="$RUNNER_TEMP/native-input-artifact"
           mkdir -p "$out/Payload"
